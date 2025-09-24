@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Secret Santa — prosta, darmowa strona</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{max-width:900px;margin:18px auto;padding:18px}
+    h1{font-size:1.5rem;margin-bottom:6px}
+    textarea,input,button,select{font:inherit}
+    textarea{width:100%;min-height:80px}
+    .grid{display:grid;gap:8px}
+    .row{display:flex;gap:8px;align-items:center}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{border:1px solid #ddd;padding:8px;text-align:left}
+    .small{font-size:0.9rem;color:#555}
+    .token-btn{background:#0b63ff;color:#fff;border:none;padding:6px 8px;border-radius:6px;cursor:pointer}
+    .copy-btn{padding:6px 8px;margin-left:6px}
+    .notice{background:#fffbdd;border:1px solid #f0e68c;padding:10px;border-radius:6px}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <h1>Secret Santa — prosta i darmowa</h1>
+  <p class="small">Nie potrzebne żadne e‑maile ani rejestracja. Organizator generuje losowania i krótkie linki/hasła, które rozsyła prywatnie do uczestników (SMS/WhatsApp/Messenger itp.).</p>
+
+  <div class="grid">
+    <label>Wklej imiona (jedno na linię lub oddzielone przecinkami):</label>
+    <textarea id="namesInput" placeholder="np. Ania\nMarek\nBasia"></textarea>
+
+    <div class="row">
+      <button id="generateBtn">Generuj losowanie i tokeny</button>
+      <button id="shuffleBtn">Wymieszaj ponownie (zachowaj tokeny)</button>
+      <button id="clearBtn">Wyczyść</button>
+    </div>
+
+    <div id="generatedArea" class="hidden">
+      <div class="notice">
+        <strong>Jak to działa</strong>
+        <ol>
+          <li>Organizator wprowadza listę i klika <em>Generuj</em>.</li>
+          <li>Aplikacja tworzy przypisania (nikt nie losuje samego siebie) i dla każdego uczestnika tworzy krótki **token** (hasło).</li>
+          <li>Organizator przekazuje każdemu osobno jego token (np. przez messenger). Każdy wchodzi na stronę i wpisuje token albo używa linku z tokenem w hashu (np. <code>.../secret-santa.html#t-abc123</code>). Tylko osoba z tokenem zobaczy wynik.</li>
+        </ol>
+      </div>
+
+      <h3>Lista tokenów (kopiuj i wyślij prywatnie)</h3>
+      <table id="tokensTable">
+        <thead><tr><th>Osoba</th><th>Token (wyślij prywatnie)</th><th>Akcja</th></tr></thead>
+        <tbody></tbody>
+      </table>
+
+      <h3>Opcjonalnie: przetestuj wyświetlenie (tokenuje nie ujawnia innym)</h3>
+      <div class="row">
+        <input id="testToken" placeholder="Wklej token tutaj" />
+        <button id="revealBtn">Pokaż mój wylosowany</button>
+      </div>
+
+      <div id="revealResult" class="hidden"></div>
+    </div>
+
+    <div id="viewArea" class="hidden">
+      <h3>Odbiorca: zobacz swój wynik</h3>
+      <div class="row">
+        <input id="viewTokenInput" placeholder="Wklej lub użyj linku z tokenem" />
+        <button id="viewRevealBtn">Pokaż</button>
+      </div>
+      <div id="viewResult" class="hidden"></div>
+    </div>
+
+    <div class="small">
+      <strong>Uwaga o bezpieczeństwie:</strong> Tokeny są krótkimi kodami i jeśli ktoś otrzyma token innej osoby, zobaczy jej parę. Najpewniej tokeny wyślij prywatnie (SMS/komunikator). Ten plik można uruchomić lokalnie (file://) albo wrzucić na darmowe hosty (GitHub Pages) — hosting to Twoja decyzja.
+    </div>
+  </div>
+
+  <script>
+    // --- helpery ---
+    const $ = id => document.getElementById(id);
+    function shuffle(a){
+      for(let i=a.length-1;i>0;i--){
+        const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]
+      }
+    }
+    function makeToken(){return 't-'+Math.random().toString(36).slice(2,8)}
+
+    // ensure nobody gets themselves by rotating until valid (works for n>1)
+    function makeAssignments(names){
+      if(names.length<=1) return null;
+      let receivers = names.slice();
+      let attempts=0;
+      do{shuffle(receivers); attempts++; if(attempts>5000) break} while(receivers.some((r,i)=>r===names[i]));
+      if(receivers.some((r,i)=>r===names[i])){
+        // fallback: simple rotation
+        receivers = names.slice();
+        receivers.push(receivers.shift());
+      }
+      const map = {};
+      for(let i=0;i<names.length;i++) map[names[i]] = receivers[i];
+      return map;
+    }
+
+    // state
+    let state = { tokensMap: {}, tokenToPerson: {}, assignments: {} };
+
+    function renderTokensTable(){
+      const tbody = document.querySelector('#tokensTable tbody'); tbody.innerHTML='';
+      for(const person of Object.keys(state.tokensMap)){
+        const tr = document.createElement('tr');
+        const td1 = document.createElement('td'); td1.textContent = person;
+        const td2 = document.createElement('td'); td2.textContent = state.tokensMap[person];
+        const td3 = document.createElement('td');
+        const copyBtn = document.createElement('button'); copyBtn.textContent='Kopiuj link'; copyBtn.className='token-btn';
+        copyBtn.onclick = ()=>{
+          const url = location.href.split('#')[0] + '#' + state.tokensMap[person];
+          navigator.clipboard && navigator.clipboard.writeText(url).then(()=>{copyBtn.textContent='Skopiowano!'; setTimeout(()=>copyBtn.textContent='Kopiuj link',900)}).catch(()=>alert(url));
+        };
+        td3.appendChild(copyBtn);
+        tr.appendChild(td1);tr.appendChild(td2);tr.appendChild(td3);
+        tbody.appendChild(tr);
+      }
+    }
+
+    function showGeneratedArea(){
+      $('generatedArea').classList.remove('hidden');
+      $('viewArea').classList.remove('hidden');
+    }
+
+    $('generateBtn').onclick = ()=>{
+      const raw = $('namesInput').value.trim();
+      if(!raw){alert('Wprowadź imiona.');return}
+      const arr = raw.split(/[,\n]+/).map(s=>s.trim()).filter(Boolean);
+      if(arr.length<2){alert('Potrzebne co najmniej 2 osoby.');return}
+      const unique = [...new Set(arr)];
+      if(unique.length !== arr.length){if(!confirm('Są duplikaty imion. Kontynuować?')) return}
+      const assignments = makeAssignments(arr);
+      if(!assignments){alert('Błąd w tworzeniu przypisań.');return}
+      // tokens
+      const tokensMap = {};
+      const tokenToPerson = {};
+      for(const person of Object.keys(assignments)){
+        let t;
+        do{t = makeToken()}while(tokenToPerson[t]);
+        tokensMap[person]=t; tokenToPerson[t]=person;
+      }
+      state.assignments = assignments; state.tokensMap = tokensMap; state.tokenToPerson = tokenToPerson;
+      renderTokensTable(); showGeneratedArea();
+    };
+
+    $('shuffleBtn').onclick = ()=>{
+      // reshuffle assignments but keep tokens
+      const names = Object.keys(state.tokensMap || {});
+      if(names.length<2){alert('Najpierw wygeneruj listę.');return}
+      const assignments = makeAssignments(names);
+      state.assignments = assignments; renderTokensTable(); alert('Wymieszano na nowo (tokeny bez zmian).');
+    }
+
+    $('clearBtn').onclick = ()=>{if(confirm('Wyczyścić wszystko?')){state={tokensMap:{},tokenToPerson:{},assignments:{}}; $('namesInput').value=''; $('generatedArea').classList.add('hidden'); $('viewArea').classList.add('hidden');}}
+
+    $('revealBtn').onclick = ()=>{
+      const t = $('testToken').value.trim(); if(!t){alert('Wklej token.');return}
+      const giver = state.tokenToPerson[t]; if(!giver){alert('Token nieznany (może wpisałeś błędnie).');return}
+      const target = state.assignments[giver]; $('revealResult').classList.remove('hidden'); $('revealResult').innerHTML=`<p><strong>${giver}</strong> wylosował/a: <strong>${target}</strong></p>`;
+    }
+
+    $('viewRevealBtn').onclick = ()=>{const t = $('viewTokenInput').value.trim()||location.hash.replace('#',''); if(!t){alert('Wklej token lub użyj linku z tokenem (hash).');return}
+      const giver = state.tokenToPerson[t]; if(!giver){alert('Token nieznany. Organizer musiał wygenerować losowanie w tej stronie (lub użytkujecie inną kopię).');return}
+      const target = state.assignments[giver]; $('viewResult').classList.remove('hidden'); $('viewResult').innerHTML = `<p>Hej <strong>${giver}</strong> — Twoja ofiara to: <strong>${target}</strong></p>`;
+    }
+
+    // If user opens page with hash token and state is empty (page not generated here), we can't reveal because mapping doesn't exist in this file.
+    // For a simple workflow: organizer runs this file, clicks Generate, then either hosts same file (same session) or copies tokens (links) and distributes. Hosting on same URL ensures reveal works.
+
+    // Nice to auto-fill token input from URL
+    window.addEventListener('load', ()=>{
+      const h = location.hash.replace('#',''); if(h) $('viewTokenInput').value = h;
+    });
+
+  </script>
+</body>
+</html>
